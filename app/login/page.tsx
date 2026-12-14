@@ -30,6 +30,7 @@ export default function LoginPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (isLoading) return
+    if (navigationTimeoutRef.current) clearTimeout(navigationTimeoutRef.current)
 
     setError("")
     setIsLoading(true)
@@ -46,13 +47,12 @@ export default function LoginPage() {
       // SUCCESS: Navigate client-side only (no router.refresh)
       router.replace("/auth/post-login")
 
-      // Fallback: if after 5 seconds we're still on /login, show error
+      // Recover from a stale client router without submitting the password again.
       navigationTimeoutRef.current = setTimeout(() => {
         if (window.location.pathname === "/login") {
-          setError("Navegação falhou. Por favor, atualize a página.")
-          setIsLoading(false)
+          window.location.replace("/auth/post-login")
         }
-      }, 5000)
+      }, 10000)
 
     } catch (err) {
       console.error("Login error:", err)
@@ -82,6 +82,8 @@ export default function LoginPage() {
               <Input
                 id="email"
                 type="email"
+                autoComplete="username"
+                maxLength={254}
                 placeholder="seu@email.com"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -97,6 +99,8 @@ export default function LoginPage() {
               <Input
                 id="password"
                 type="password"
+                autoComplete="current-password"
+                maxLength={128}
                 placeholder="••••••••"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}

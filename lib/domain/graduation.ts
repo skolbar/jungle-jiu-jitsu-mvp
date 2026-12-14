@@ -2,7 +2,7 @@ import type { Belt, Profile } from "./types"
 
 // Official rules: classes per grade by belt
 export const CLASSES_PER_GRADE: Record<Belt, number | null> = {
-  white: 35,
+  white: 40,
   blue: 65,
   purple: 75,
   brown: 85,

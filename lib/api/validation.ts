@@ -12,6 +12,14 @@ export const degreeSchema = z.coerce.number().int().min(0).max(4)
 export const classQuantitySchema = z.coerce.number().int().min(1).max(500)
 
 const trimmedString = (max: number) => z.string().trim().min(1).max(max)
+const webUrl = z.string().trim().url().max(2048).refine((value) => {
+  try {
+    const url = new URL(value)
+    return ["https:", "http:"].includes(url.protocol) && !url.username && !url.password
+  } catch {
+    return false
+  }
+}, { message: "Use an HTTP or HTTPS URL without credentials" })
 
 export const createUserSchema = z.object({
   full_name: trimmedString(120),
@@ -78,7 +86,7 @@ export const contentCreateSchema = z.object({
   title: trimmedString(160),
   description: z.string().trim().max(1000).optional().default(""),
   type: trimmedString(50),
-  url: z.string().trim().url().max(2048),
+  url: webUrl,
   required_belt: beltSchema,
   required_degree: degreeSchema.default(0),
   module_slug: z.string().trim().min(1).max(120).regex(/^[a-z0-9-]+$/i),
@@ -88,7 +96,7 @@ export const contentCreateSchema = z.object({
 export const profileUpdateSchema = z
   .object({
     full_name: trimmedString(120).optional(),
-    avatar_url: z.string().trim().url().max(2048).nullable().optional(),
+    avatar_url: webUrl.nullable().optional(),
   })
   .refine((value) => Object.keys(value).length > 0, {
     message: "At least one field must be provided",
@@ -99,7 +107,7 @@ export const passwordUpdateSchema = z.object({
 })
 
 export const partnerPayloadSchema = z.object({
-  image_url: z.string().trim().url().max(2048),
+  image_url: webUrl,
   caption: z.string().trim().max(280).default(""),
   is_featured: z.boolean().default(false),
   is_active: z.boolean().default(true),
@@ -115,14 +123,33 @@ export const beltLockSchema = z.object({
   degree: degreeSchema,
 })
 
-export async function parseJsonBody<TSchema extends z.ZodTypeAny>(
+export async function parseJsonBody<TSchema extends z.ZodType>(
   request: Request,
   schema: TSchema,
 ): Promise<{ data: z.infer<TSchema> } | { response: NextResponse }> {
   let body: unknown
 
   try {
-    body = await request.json()
+    // Enforce the limit while streaming, including requests without Content-Length.
+    const reader = request.body?.getReader()
+    if (!reader) throw new Error("Missing body")
+    const chunks: Uint8Array[] = []
+    let size = 0
+    try {
+      while (true) {
+        const { value, done } = await reader.read()
+        if (done) break
+        size += value.byteLength
+        if (size > 64 * 1024) {
+          await reader.cancel()
+          return { response: NextResponse.json({ error: "Request body too large" }, { status: 413 }) }
+        }
+        chunks.push(value)
+      }
+    } finally {
+      reader.releaseLock()
+    }
+    body = JSON.parse(Buffer.concat(chunks).toString("utf8"))
   } catch {
     return { response: NextResponse.json({ error: "Invalid JSON body" }, { status: 400 }) }
   }

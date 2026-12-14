@@ -52,14 +52,25 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       }
     }
 
-    const { data, error } = await supabase
+    let update = supabase
       .from("profiles")
       .update(updatePayload)
       .eq("id", id)
+    // Do not overwrite a concurrent attendance import or graduation.
+    if (body.belt !== undefined || body.degree !== undefined) {
+      update = update.eq("belt", studentData.belt).eq("degree", studentData.degree)
+    }
+    if (updatePayload.cycle_classes !== undefined) {
+      update = update.eq("cycle_classes", studentData.cycle_classes)
+    }
+    const { data, error } = await update
       .select(SAFE_PROFILE_COLUMNS)
-      .single()
+      .maybeSingle()
 
     if (error) throw error
+    if (!data) {
+      return NextResponse.json({ error: "O aluno foi alterado por outra operacao. Atualize e tente novamente." }, { status: 409 })
+    }
 
     return NextResponse.json(data)
   } catch (error) {

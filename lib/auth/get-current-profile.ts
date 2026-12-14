@@ -8,6 +8,7 @@ import "server-only"
 import { createServerClient } from "@/lib/supabase/server"
 import type { Profile } from "@/lib/domain/types"
 import { SAFE_PROFILE_COLUMNS } from "@/lib/auth/api-auth"
+import { isTemporaryAuthError } from "@/lib/auth/errors"
 
 export interface CurrentUser {
   userId: string
@@ -23,6 +24,9 @@ export async function getCurrentProfile(): Promise<CurrentUser | null> {
     error: authError,
   } = await supabase.auth.getUser()
 
+  if (authError && isTemporaryAuthError(authError)) {
+    throw new Error("Authentication service temporarily unavailable")
+  }
   if (authError || !user) {
     return null
   }
@@ -34,6 +38,9 @@ export async function getCurrentProfile(): Promise<CurrentUser | null> {
     .eq("id", user.id)
     .single()
 
+  if (profileError && profileError.code !== "PGRST116") {
+    throw new Error("Profile service temporarily unavailable")
+  }
   if (profileError || !profile) {
     return null
   }

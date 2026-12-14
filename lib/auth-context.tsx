@@ -44,35 +44,45 @@ function isPublicPath(pathname: string) {
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<Profile | null>(null)
   const [isLoading, setIsLoading] = useState(true)
+  const [loadError, setLoadError] = useState(false)
+  const [loadedPath, setLoadedPath] = useState("")
 
   const router = useRouter()
   const pathname = usePathname()
 
   const abortRef = useRef<AbortController | null>(null)
-  const hasLoadedOnceRef = useRef(false)
 
   const refreshProfile = useCallback(async () => {
     // evita corrida/abort em navegação
     abortRef.current?.abort()
     const ac = new AbortController()
     abortRef.current = ac
+    setLoadError(false)
+    const timeout = setTimeout(() => ac.abort(), 15000)
 
     try {
       const result = await fetchMe(ac.signal)
+      if (abortRef.current !== ac) return null
 
       if (!result.ok) {
-        // 401 aqui é normal quando não está logado
-        setUser(null)
+        if (result.status === 401 || result.status === 403) {
+          setUser(null)
+          router.replace("/login")
+        } else {
+          setLoadError(true)
+        }
         return null
       }
 
       setUser(result.user)
       return result.user
     } catch {
-      // abort/fetch cancelado: não faz nada
+      if (abortRef.current === ac) setLoadError(true)
       return null
+    } finally {
+      clearTimeout(timeout)
     }
-  }, [])
+  }, [router])
 
   useEffect(() => {
     let mounted = true
@@ -83,22 +93,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (mounted) {
         setUser(null)
         setIsLoading(false)
-        hasLoadedOnceRef.current = true
       }
       return () => {
         mounted = false
         abortRef.current?.abort()
+        abortRef.current = null
       }
     }
 
-    // Em rotas privadas: carrega uma vez (e só recarrega se você chamar refreshProfile manualmente)
+    // Validate each private navigation; do not let child guards use a stale loading state.
     ;(async () => {
       try {
         await refreshProfile()
       } finally {
         if (mounted) {
           setIsLoading(false)
-          hasLoadedOnceRef.current = true
+          setLoadedPath(pathname)
         }
       }
     })()
@@ -106,6 +116,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => {
       mounted = false
       abortRef.current?.abort()
+      abortRef.current = null
     }
   }, [pathname, refreshProfile])
 
@@ -119,7 +130,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [router])
 
-  return <AuthContext.Provider value={{ user, logout, isLoading, refreshProfile }}>{children}</AuthContext.Provider>
+  return (
+    <AuthContext.Provider value={{ user, logout, isLoading: isLoading || (!isPublicPath(pathname) && loadedPath !== pathname), refreshProfile }}>
+      {loadError && !isPublicPath(pathname) ? (
+        <main className="min-h-screen flex flex-col items-center justify-center gap-4 p-6 text-center" role="alert">
+          <p>Nao foi possivel verificar sua sessao. Confira a conexao e tente novamente.</p>
+          <button className="underline" onClick={() => window.location.reload()}>Tentar novamente</button>
+        </main>
+      ) : children}
+    </AuthContext.Provider>
+  )
 }
 
 export function useAuth() {

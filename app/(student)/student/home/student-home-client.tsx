@@ -9,6 +9,7 @@ import { Progress } from "@/components/ui/progress"
 import { Award, TrendingUp, Calendar, CheckCircle, Clock } from "lucide-react"
 import { getBeltColor } from "@/lib/mock-data"
 import { computeGraduationProgress } from "@/lib/domain/graduation"
+import { GraduationRules } from "@/components/graduation-rules"
 
 export default function StudentHomeClient({ profile }: { profile: Profile }) {
   const [hasCheckedIn, setHasCheckedIn] = useState(false)
@@ -110,11 +111,7 @@ export default function StudentHomeClient({ profile }: { profile: Profile }) {
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-foreground">
               <TrendingUp className="h-5 w-5 text-primary" />
-              Progresso para Próximo{" "}
-              {graduationProgress.currentCycleClasses >= (graduationProgress.classesPerGrade || 0) &&
-              profile.degree === 4
-                ? "Faixa"
-                : "Grau"}
+              {profile.degree === 4 ? "Progresso para a próxima faixa" : "Progresso para o próximo grau"}
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -131,13 +128,15 @@ export default function StudentHomeClient({ profile }: { profile: Profile }) {
               {graduationProgress.isBlackBelt
                 ? "Progressão definida pelo professor"
                 : graduationProgress.canPromoteBelt
-                  ? "Pronto para trocar de faixa! Aguarde o professor."
+                  ? "Ciclo de aulas completo. Confirme a troca de faixa com o professor."
                   : graduationProgress.canPromoteGrade
                     ? "Pronto para o próximo grau! Aguarde o professor."
-                    : `Faltam ${graduationProgress.classesNeeded} aulas para o ${profile.degree === 4 ? "próximo estágio" : "próximo grau"}!`}
+                    : `${graduationProgress.classesNeeded === 1 ? "Falta 1 aula" : `Faltam ${graduationProgress.classesNeeded} aulas`} para completar o ciclo.`}
             </p>
           </CardContent>
         </Card>
+
+        <GraduationRules />
 
         <Card className="border-border">
           <CardHeader>

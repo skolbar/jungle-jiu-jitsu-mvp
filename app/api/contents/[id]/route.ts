@@ -1,3 +1,4 @@
+import { databaseError } from "@/lib/api/database-error"
 import { NextResponse } from "next/server"
 import { isAuthFailure, requireAdminProfile } from "@/lib/auth/api-auth"
 import { uuidSchema } from "@/lib/api/validation"
@@ -15,7 +16,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
     const { error } = await auth.supabase.from("contents").delete().eq("id", id)
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 400 })
+      return databaseError(error, 400)
     }
 
     return NextResponse.json({ success: true })

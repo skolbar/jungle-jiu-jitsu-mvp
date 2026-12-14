@@ -1,3 +1,4 @@
+import { databaseError } from "@/lib/api/database-error"
 import { NextResponse } from "next/server"
 import { isAuthFailure, requireAdminProfile, requireAuthenticatedProfile } from "@/lib/auth/api-auth"
 import { announcementCreateSchema, parseJsonBody } from "@/lib/api/validation"
@@ -14,7 +15,7 @@ export async function GET(request: Request) {
     .order("created_at", { ascending: false })
 
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 })
+    return databaseError(error)
   }
 
   return NextResponse.json(announcements)
@@ -42,7 +43,7 @@ export async function POST(request: Request) {
     .single()
 
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 })
+    return databaseError(error)
   }
 
   return NextResponse.json(data)

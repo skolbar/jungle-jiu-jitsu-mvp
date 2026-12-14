@@ -1,3 +1,4 @@
+import { databaseError } from "@/lib/api/database-error"
 import { NextResponse } from "next/server"
 import { isAuthFailure, requireAdminProfile, requireAuthenticatedProfile } from "@/lib/auth/api-auth"
 import { partnerPayloadSchema, parseJsonBody } from "@/lib/api/validation"
@@ -20,7 +21,7 @@ export async function GET(request: Request) {
 
   const { data, error } = await query
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  if (error) return databaseError(error)
   return NextResponse.json(data)
 }
 
@@ -37,6 +38,6 @@ export async function POST(request: Request) {
     .select(PARTNER_COLUMNS)
     .single()
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 400 })
+  if (error) return databaseError(error, 400)
   return NextResponse.json(data, { status: 201 })
 }

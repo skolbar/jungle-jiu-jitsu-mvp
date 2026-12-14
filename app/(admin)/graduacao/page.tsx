@@ -6,10 +6,11 @@ import { useAuth } from "@/lib/auth-context"
 import { DashboardLayout } from "@/components/dashboard-layout"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { Award, TrendingUp } from "lucide-react"
+import { TrendingUp } from "lucide-react"
+import { GraduationRules } from "@/components/graduation-rules"
 import { createClient } from "@/lib/supabase/client"
 import { SAFE_PROFILE_COLUMNS } from "@/lib/domain/profile-select"
-import { computeGraduationProgress, CLASSES_PER_GRADE } from "@/lib/domain/graduation"
+import { computeGraduationProgress } from "@/lib/domain/graduation"
 
 const getBeltColor = (belt: string) => {
   const colors: Record<string, string> = {
@@ -119,34 +120,7 @@ export default function GraduacaoPage() {
           <p className="text-muted-foreground mt-1">Gerencie as graduações dos alunos</p>
         </div>
 
-        <Card className="border-border bg-muted">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-foreground">
-              <Award className="h-5 w-5 text-primary" />
-              Regras de Graduação
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-2">
-            <p className="text-sm text-foreground">
-              <strong>Faixa Branca:</strong> {CLASSES_PER_GRADE.white} aulas por grau
-            </p>
-            <p className="text-sm text-foreground">
-              <strong>Faixa Azul:</strong> {CLASSES_PER_GRADE.blue} aulas por grau
-            </p>
-            <p className="text-sm text-foreground">
-              <strong>Faixa Roxa:</strong> {CLASSES_PER_GRADE.purple} aulas por grau
-            </p>
-            <p className="text-sm text-foreground">
-              <strong>Faixa Marrom:</strong> {CLASSES_PER_GRADE.brown} aulas por grau
-            </p>
-            <p className="text-sm text-muted-foreground">
-              <strong>Faixa Preta:</strong> Progressão manual pelo professor
-            </p>
-            <p className="text-xs text-muted-foreground mt-2">
-              Após 4º grau, o aluno precisa completar mais um ciclo completo para ficar apto à troca de faixa.
-            </p>
-          </CardContent>
-        </Card>
+        <GraduationRules />
 
         <Card className="border-border">
           <CardHeader>

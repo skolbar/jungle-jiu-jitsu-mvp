@@ -5,6 +5,7 @@ import { createClient as createSupabaseClient, type SupabaseClient, type User } 
 import { createServerClient } from "@/lib/supabase/server"
 import type { Profile } from "@/lib/domain/types"
 import { SAFE_PROFILE_COLUMNS } from "@/lib/domain/profile-select"
+import { isTemporaryAuthError } from "@/lib/auth/errors"
 
 export { SAFE_PROFILE_COLUMNS }
 
@@ -32,10 +33,7 @@ function getBearerToken(request?: Request): string | null {
   const authorization = request?.headers.get("authorization")
   if (!authorization) return null
 
-  const [scheme, token] = authorization.split(" ")
-  if (scheme?.toLowerCase() !== "bearer" || !token) return null
-
-  return token.trim()
+  return /^Bearer\s+(\S+)$/i.exec(authorization)?.[1] ?? null
 }
 
 function createBearerClient(token: string): SupabaseClient {
@@ -61,7 +59,14 @@ function createBearerClient(token: string): SupabaseClient {
 }
 
 export async function requireAuthenticatedProfile(request?: Request): Promise<ApiAuthResult> {
+  if (request && !["GET", "HEAD", "OPTIONS"].includes(request.method) &&
+      request.headers.get("origin") && request.headers.get("origin") !== new URL(request.url).origin) {
+    return { response: jsonError("Forbidden origin", 403) }
+  }
   const bearerToken = getBearerToken(request)
+  if (request?.headers.has("authorization") && !bearerToken) {
+    return { response: jsonError("Unauthorized", 401) }
+  }
   const supabase = bearerToken ? createBearerClient(bearerToken) : await createServerClient()
 
   const {
@@ -69,6 +74,9 @@ export async function requireAuthenticatedProfile(request?: Request): Promise<Ap
     error: authError,
   } = bearerToken ? await supabase.auth.getUser(bearerToken) : await supabase.auth.getUser()
 
+  if (authError && isTemporaryAuthError(authError)) {
+    return { response: jsonError("Authentication temporarily unavailable", 503) }
+  }
   if (authError || !user) {
     return { response: jsonError("Unauthorized", 401) }
   }
@@ -79,6 +87,9 @@ export async function requireAuthenticatedProfile(request?: Request): Promise<Ap
     .eq("id", user.id)
     .single()
 
+  if (profileError && profileError.code !== "PGRST116") {
+    return { response: jsonError("Profile temporarily unavailable", 503) }
+  }
   if (profileError || !profile) {
     return { response: jsonError("Unauthorized", 401) }
   }

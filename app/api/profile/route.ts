@@ -1,3 +1,4 @@
+import { databaseError } from "@/lib/api/database-error"
 import { NextResponse } from "next/server"
 import { SAFE_PROFILE_COLUMNS, isAuthFailure, requireAuthenticatedProfile } from "@/lib/auth/api-auth"
 import { parseJsonBody, profileUpdateSchema } from "@/lib/api/validation"
@@ -23,7 +24,7 @@ export async function PATCH(request: Request) {
     .single()
 
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 400 })
+    return databaseError(error, 400)
   }
 
   return NextResponse.json(data)

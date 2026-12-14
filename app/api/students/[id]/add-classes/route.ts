@@ -36,10 +36,15 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         updated_at: new Date().toISOString(),
       })
       .eq("id", id)
+      .eq("total_classes", student.total_classes)
+      .eq("cycle_classes", student.cycle_classes)
       .select(SAFE_PROFILE_COLUMNS)
-      .single()
+      .maybeSingle()
 
     if (error) throw error
+    if (!data) {
+      return NextResponse.json({ error: "As aulas foram alteradas por outra operacao. Atualize e tente novamente." }, { status: 409 })
+    }
 
     return NextResponse.json(data)
   } catch (error) {

@@ -1,3 +1,4 @@
+import { databaseError } from "@/lib/api/database-error"
 import { NextResponse } from "next/server"
 import { isAuthFailure, requireAdminProfile, requireAuthenticatedProfile, requireStudentProfile } from "@/lib/auth/api-auth"
 import { checkInDecisionSchema, parseJsonBody } from "@/lib/api/validation"
@@ -30,7 +31,7 @@ export async function GET(request: Request) {
   const { data: checkIns, error } = await query
 
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 })
+    return databaseError(error)
   }
 
   return NextResponse.json(checkIns)
@@ -54,7 +55,7 @@ export async function POST(request: Request) {
     .single()
 
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 })
+    return databaseError(error)
   }
 
   return NextResponse.json(data)
@@ -85,7 +86,7 @@ export async function PATCH(request: Request) {
     .maybeSingle()
 
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 })
+    return databaseError(error)
   }
 
   if (!data) {

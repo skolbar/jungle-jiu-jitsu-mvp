@@ -1,3 +1,4 @@
+import { databaseError } from "@/lib/api/database-error"
 import { NextResponse, type NextRequest } from "next/server"
 import { isAuthFailure, requireAdminProfile, requireAuthenticatedProfile } from "@/lib/auth/api-auth"
 import { contentCreateSchema, parseJsonBody } from "@/lib/api/validation"
@@ -20,7 +21,7 @@ export async function GET(request: NextRequest) {
   const { data: contents, error } = await query
 
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 })
+    return databaseError(error)
   }
 
   return NextResponse.json(contents)
@@ -52,7 +53,7 @@ export async function POST(request: NextRequest) {
       .single()
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 400 })
+      return databaseError(error, 400)
     }
 
     return NextResponse.json(data)

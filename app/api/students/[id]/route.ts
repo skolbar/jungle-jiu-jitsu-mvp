@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server"
-import { CLASSES_PER_GRADE } from "@/lib/domain/graduation"
+import { progressAction } from "@/lib/api/progress"
 import { SAFE_PROFILE_COLUMNS, isAuthFailure, requireAdminProfile } from "@/lib/auth/api-auth"
 import { parseJsonBody, studentPatchSchema, uuidSchema } from "@/lib/api/validation"
 
@@ -21,7 +21,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
     const { data: studentData, error: studentFetchError } = await supabase
       .from("profiles")
-      .select("belt, degree, cycle_classes")
+      .select("belt, degree, cycle_classes, total_classes")
       .eq("id", id)
       .single()
 
@@ -29,9 +29,19 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       return NextResponse.json({ error: "Aluno nao encontrado" }, { status: 404 })
     }
 
-    const requestedBelt = body.belt ?? studentData.belt
-    const requestedDegree = body.degree ?? studentData.degree
-    const graduationChanged = requestedBelt !== studentData.belt || requestedDegree !== studentData.degree
+    if (body.reset_cycle_classes) {
+      if (!body.belt || body.degree === undefined || body.full_name !== undefined) {
+        return NextResponse.json({ error: "Informe a graduação de destino." }, { status: 400 })
+      }
+      // Older clients send only the target. New clients also send the confirmed snapshot.
+      return progressAction(auth.user.id, id, {
+        action: "promote", belt: body.belt, degree: body.degree,
+        expected_cycle: body.expected_cycle ?? studentData.cycle_classes,
+        expected_total: body.expected_total ?? studentData.total_classes,
+        expected_belt: body.expected_belt ?? studentData.belt,
+        expected_degree: body.expected_degree ?? studentData.degree,
+      })
+    }
 
     const updatePayload: Record<string, string | number | boolean> = {
       updated_at: new Date().toISOString(),
@@ -41,17 +51,6 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     if (body.belt !== undefined) updatePayload.belt = body.belt
     if (body.degree !== undefined) updatePayload.degree = body.degree
 
-    if (body.reset_cycle_classes && graduationChanged) {
-      const classesPerGrade = CLASSES_PER_GRADE[studentData.belt as keyof typeof CLASSES_PER_GRADE]
-
-      if (classesPerGrade !== null && classesPerGrade !== undefined) {
-        const excedente = studentData.cycle_classes - classesPerGrade
-        updatePayload.cycle_classes = excedente > 0 ? excedente : 0
-      } else {
-        updatePayload.cycle_classes = 0
-      }
-    }
-
     let update = supabase
       .from("profiles")
       .update(updatePayload)
@@ -59,9 +58,6 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     // Do not overwrite a concurrent attendance import or graduation.
     if (body.belt !== undefined || body.degree !== undefined) {
       update = update.eq("belt", studentData.belt).eq("degree", studentData.degree)
-    }
-    if (updatePayload.cycle_classes !== undefined) {
-      update = update.eq("cycle_classes", studentData.cycle_classes)
     }
     const { data, error } = await update
       .select(SAFE_PROFILE_COLUMNS)

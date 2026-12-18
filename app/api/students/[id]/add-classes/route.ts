@@ -1,5 +1,6 @@
+import { progressAction } from "@/lib/api/progress"
 import { NextResponse } from "next/server"
-import { SAFE_PROFILE_COLUMNS, isAuthFailure, requireAdminProfile } from "@/lib/auth/api-auth"
+import { isAuthFailure, requireAdminProfile } from "@/lib/auth/api-auth"
 import { addClassesSchema, parseJsonBody, uuidSchema } from "@/lib/api/validation"
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -28,25 +29,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       return NextResponse.json({ error: "Aluno nao encontrado" }, { status: 404 })
     }
 
-    const { data, error } = await supabase
-      .from("profiles")
-      .update({
-        total_classes: student.total_classes + quantity,
-        cycle_classes: student.cycle_classes + quantity,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", id)
-      .eq("total_classes", student.total_classes)
-      .eq("cycle_classes", student.cycle_classes)
-      .select(SAFE_PROFILE_COLUMNS)
-      .maybeSingle()
-
-    if (error) throw error
-    if (!data) {
-      return NextResponse.json({ error: "As aulas foram alteradas por outra operacao. Atualize e tente novamente." }, { status: 409 })
-    }
-
-    return NextResponse.json(data)
+    return progressAction(auth.user.id, id, {
+      action: "adjust", quantity, expected_total: student.total_classes, expected_cycle: student.cycle_classes,
+    })
   } catch (error) {
     console.error("Error adding classes:", error)
     return NextResponse.json({ error: "Internal server error" }, { status: 500 })

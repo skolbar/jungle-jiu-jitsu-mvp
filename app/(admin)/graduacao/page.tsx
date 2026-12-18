@@ -7,10 +7,13 @@ import { DashboardLayout } from "@/components/dashboard-layout"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { TrendingUp } from "lucide-react"
+import { ProgressRoster } from "@/components/progress-panel"
 import { GraduationRules } from "@/components/graduation-rules"
 import { createClient } from "@/lib/supabase/client"
 import { SAFE_PROFILE_COLUMNS } from "@/lib/domain/profile-select"
 import { computeGraduationProgress } from "@/lib/domain/graduation"
+
+import { getBeltName } from "@/lib/domain/belts"
 
 const getBeltColor = (belt: string) => {
   const colors: Record<string, string> = {
@@ -94,10 +97,17 @@ export default function GraduacaoPage() {
         return
       }
 
+      const nextCycle = progress.canPromoteBelt ? 0 : student.cycle_classes - (progress.classesPerGrade ?? 0)
+      if (!window.confirm(`${student.full_name ?? 'Aluno'}\n${getBeltName(student.belt)}, grau ${student.degree} → ${getBeltName(newBelt)}, grau ${newDegree}\nAulas no ciclo: ${student.cycle_classes} → ${nextCycle}\nTotal de aulas: ${student.total_classes} (sem alteração)\n\nConfirmar promoção?`)) return
+
       const response = await fetch(`/api/students/${studentId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ belt: newBelt, degree: newDegree, reset_cycle_classes: true }),
+        body: JSON.stringify({
+          belt: newBelt, degree: newDegree, reset_cycle_classes: true,
+          expected_cycle: student.cycle_classes, expected_total: student.total_classes,
+          expected_belt: student.belt, expected_degree: student.degree,
+        }),
       })
 
       if (!response.ok) throw new Error("Failed to promote student")
@@ -105,6 +115,8 @@ export default function GraduacaoPage() {
       await fetchStudents()
     } catch (error) {
       console.error("Error promoting student:", error)
+      alert("Não foi possível confirmar a promoção. Confira os dados atualizados antes de tentar novamente.")
+      await fetchStudents()
     }
   }
 
@@ -120,6 +132,7 @@ export default function GraduacaoPage() {
           <p className="text-muted-foreground mt-1">Gerencie as graduações dos alunos</p>
         </div>
 
+        <ProgressRoster students={students} reload={fetchStudents} />
         <GraduationRules />
 
         <Card className="border-border">

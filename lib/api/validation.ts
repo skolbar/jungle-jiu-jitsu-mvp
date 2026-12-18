@@ -47,11 +47,22 @@ export const studentPatchSchema = z
     full_name: trimmedString(120).optional(),
     belt: beltSchema.optional(),
     degree: degreeSchema.optional(),
+    expected_cycle: z.number().int().nonnegative().optional(),
+    expected_total: z.number().int().nonnegative().optional(),
+    expected_belt: beltSchema.optional(),
+    expected_degree: degreeSchema.optional(),
     reset_cycle_classes: z.boolean().optional().default(false),
   })
   .refine((value) => value.full_name !== undefined || value.belt !== undefined || value.degree !== undefined, {
     message: "At least one field must be provided",
   })
+
+export const progressCommandSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("leave"), start: z.string().date(), end: z.string().date() }).strict(),
+  z.object({ action: z.literal("reverse"), eventId: uuidSchema, reason: trimmedString(500) }).strict(),
+]).refine(command => command.action !== "leave" || command.start <= command.end)
+
+export const absenceRunSchema = z.object({ apply: z.boolean().default(false) }).strict()
 
 export const addClassesSchema = z.object({
   quantity: classQuantitySchema,
@@ -63,7 +74,7 @@ export const createAttendanceSchema = z.object({
     .string()
     .trim()
     .optional()
-    .refine((value) => !value || !Number.isNaN(Date.parse(value)), {
+    .refine((value) => !value || z.string().datetime({ offset: true }).safeParse(value).success || z.string().date().safeParse(value).success, {
       message: "Invalid date",
     }),
 })
@@ -74,6 +85,7 @@ export const checkInDecisionSchema = z.object({
 })
 
 export const bulkCheckInDecisionSchema = z.object({
+  ids: z.array(uuidSchema).min(1).max(1000).refine(ids => new Set(ids).size === ids.length).optional(),
   status: checkInStatusSchema,
 })
 

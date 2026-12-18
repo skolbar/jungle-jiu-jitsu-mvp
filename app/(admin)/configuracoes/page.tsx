@@ -1,5 +1,6 @@
 "use client"
 
+import { inspectImage } from "@/lib/image-validation"
 import type React from "react"
 
 import { useEffect, useState, useRef } from "react"
@@ -44,17 +45,17 @@ export default function ConfiguracoesPage() {
 
   const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
-    if (!file || !user) return
+    if (!file || !user || uploadingAvatar) return
 
     setUploadingAvatar(true)
     setMessage(null)
 
     try {
       const supabase = createClient()
-      const fileExt = file.name.split(".").pop()
-      const filePath = `${user.id}/avatar.${fileExt}`
+      const fileExt = await inspectImage(file)
+      const filePath = `${user.id}/avatar-${crypto.randomUUID()}.${fileExt}`
 
-      const { error: uploadError } = await supabase.storage.from("avatars").upload(filePath, file, { upsert: true })
+      const { error: uploadError } = await supabase.storage.from("avatars").upload(filePath, file, { contentType: file.type })
 
       if (uploadError) throw uploadError
 
@@ -75,8 +76,8 @@ export default function ConfiguracoesPage() {
       setAvatarUrl(urlWithTimestamp)
       setMessage({ type: "success", text: "Foto atualizada com sucesso!" })
     } catch (error) {
-      console.error("Error uploading avatar:", error)
-      setMessage({ type: "error", text: "Erro ao fazer upload da foto" })
+      console.error("Falha ao enviar avatar")
+      setMessage({ type: "error", text: error instanceof Error ? error.message : "Erro ao fazer upload da foto" })
     } finally {
       setUploadingAvatar(false)
     }

@@ -9,6 +9,8 @@ import { Input } from "@/components/ui/input"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { ScanLine, CheckCircle } from "lucide-react"
 
+const trainingDate = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo" })
+
 export default function CatracaPage() {
   const { user, isLoading } = useAuth()
   const router = useRouter()
@@ -48,13 +50,15 @@ export default function CatracaPage() {
 
     if (student) {
       try {
-        await fetch("/api/attendances", {
+        const response = await fetch("/api/attendances", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ studentId: student.id }),
         })
 
-        setMessage(`Presença registrada com sucesso para ${student.full_name}!`)
+        if (!response.ok) throw new Error("Falha ao registrar presença")
+        const { credited } = await response.json()
+        setMessage(credited ? `Presença registrada com sucesso para ${student.full_name}!` : "Presença já contabilizada neste dia.")
         setStudentId("")
         fetchData()
         setTimeout(() => setMessage(""), 3000)
@@ -113,14 +117,14 @@ export default function CatracaPage() {
           </CardHeader>
           <CardContent>
             <div className="space-y-3">
-              {attendances.slice(0, 10).map((attendance) => (
+              {attendances.filter((row) => trainingDate.format(new Date(row.date)) === trainingDate.format(new Date())).slice(0, 10).map((attendance) => (
                 <div key={attendance.id} className="flex items-center justify-between p-3 bg-muted rounded-lg">
                   <div className="flex items-center gap-3">
                     <CheckCircle className="h-5 w-5 text-primary" />
                     <div>
                       <p className="font-medium text-foreground">{attendance.student?.full_name}</p>
                       <p className="text-sm text-muted-foreground">
-                        {new Date(attendance.date).toLocaleString("pt-BR")}
+                        {new Date(attendance.date).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}
                       </p>
                     </div>
                   </div>

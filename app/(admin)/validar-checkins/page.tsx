@@ -16,6 +16,7 @@ export default function ValidateCheckInsPage() {
   const { user, isLoading } = useAuth()
   const router = useRouter()
   const [checkIns, setCheckIns] = useState<any[]>([])
+  const [notice, setNotice] = useState("")
   const [loading, setLoading] = useState(true)
   const [bulkLoading, setBulkLoading] = useState<null | BulkStatus>(null)
   const [rowLoadingId, setRowLoadingId] = useState<string | null>(null)
@@ -37,9 +38,11 @@ export default function ValidateCheckInsPage() {
     try {
       setLoading(true)
       const res = await fetch("/api/check-ins", { cache: "no-store" })
+      if (!res.ok) throw new Error("Falha ao consultar check-ins")
       const data = await res.json()
       setCheckIns(Array.isArray(data) ? data : [])
     } catch (error) {
+      setNotice("Não foi possível atualizar a lista.")
       console.error("[v0] Failed to fetch check-ins:", error)
     } finally {
       setLoading(false)
@@ -55,34 +58,22 @@ export default function ValidateCheckInsPage() {
 
   const capitalizeFirst = (str: string) => str.charAt(0).toUpperCase() + str.slice(1)
 
-  const handleApprove = async (checkInId: string) => {
+  const handleDecision = async (id: string, status: BulkStatus) => {
     try {
-      setRowLoadingId(checkInId)
-      await fetch("/api/check-ins", {
+      setRowLoadingId(id)
+      const response = await fetch("/api/check-ins", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: checkInId, status: "approved" }),
+        body: JSON.stringify({ id, status }),
       })
-      await fetchCheckIns()
-    } catch (error) {
-      console.error("[v0] Failed to approve check-in:", error)
+      const result = await response.json()
+      if (!response.ok) setNotice(result.error || "Não foi possível confirmar a operação.")
+      else setNotice(status === "rejected" ? "Check-in rejeitado." :
+        result.credited ? "Presença registrada." : "Check-in aprovado. Presença já contabilizada neste dia.")
+    } catch {
+      setNotice("Resposta indisponível. Confira a lista antes de tentar novamente.")
     } finally {
-      setRowLoadingId(null)
-    }
-  }
-
-  const handleReject = async (checkInId: string) => {
-    try {
-      setRowLoadingId(checkInId)
-      await fetch("/api/check-ins", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: checkInId, status: "rejected" }),
-      })
       await fetchCheckIns()
-    } catch (error) {
-      console.error("[v0] Failed to reject check-in:", error)
-    } finally {
       setRowLoadingId(null)
     }
   }
@@ -101,16 +92,19 @@ export default function ValidateCheckInsPage() {
     try {
       setBulkLoading(status)
 
-      await fetch("/api/check-ins/bulk", {
+      const response = await fetch("/api/check-ins/bulk", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status }),
+        body: JSON.stringify({ status, ids: pendingCheckIns.map(item => item.id) }),
       })
 
-      await fetchCheckIns()
-    } catch (error) {
-      console.error("[v0] Failed to bulk update check-ins:", error)
+      if (!response.ok) throw new Error()
+      const result = await response.json()
+      setNotice(`Processados: ${result.updated}. Ignorados: ${result.ignored}. Novas presenças: ${result.credited}.`)
+    } catch {
+      setNotice("Não foi possível confirmar o lote. Confira a lista antes de repetir.")
     } finally {
+      await fetchCheckIns()
       setBulkLoading(null)
     }
   }
@@ -125,6 +119,7 @@ export default function ValidateCheckInsPage() {
           <p className="text-muted-foreground mt-1">Aprove ou rejeite os check-ins dos alunos</p>
         </div>
 
+        {notice && <p role="status">{notice}</p>}
         <Card className="border-border">
           <CardHeader className="space-y-3">
             <CardTitle className="flex items-center gap-2 text-foreground">
@@ -199,7 +194,7 @@ export default function ValidateCheckInsPage() {
                             {capitalizeFirst(checkIn.student.belt)} - {checkIn.student.degree}º Grau
                           </p>
                           <p className="text-xs text-muted-foreground mt-1">
-                            {new Date(checkIn.created_at).toLocaleString("pt-BR")}
+                            {new Date(checkIn.created_at).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}
                           </p>
                         </div>
                       </div>
@@ -207,7 +202,7 @@ export default function ValidateCheckInsPage() {
                       <div className="flex flex-col sm:flex-row gap-2 shrink-0">
                         <Button
                           size="sm"
-                          onClick={() => handleApprove(checkIn.id)}
+                          onClick={() => handleDecision(checkIn.id, "approved")}
                           disabled={isRowLoading}
                           className="bg-primary hover:bg-primary/90 whitespace-nowrap"
                         >
@@ -218,7 +213,7 @@ export default function ValidateCheckInsPage() {
                         <Button
                           size="sm"
                           variant="outline"
-                          onClick={() => handleReject(checkIn.id)}
+                          onClick={() => handleDecision(checkIn.id, "rejected")}
                           disabled={isRowLoading}
                           className="border-border hover:bg-muted whitespace-nowrap"
                         >
@@ -265,7 +260,7 @@ export default function ValidateCheckInsPage() {
                       <div>
                         <p className="font-medium text-foreground">{checkIn.student.full_name}</p>
                         <p className="text-sm text-muted-foreground">
-                          {new Date(checkIn.created_at).toLocaleString("pt-BR")}
+                          {new Date(checkIn.created_at).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}
                         </p>
                       </div>
                     </div>

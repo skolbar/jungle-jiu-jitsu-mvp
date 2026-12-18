@@ -121,6 +121,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [pathname, refreshProfile])
 
   const logout = useCallback(async () => {
+    abortRef.current?.abort()
+    abortRef.current = null
     try {
       await logoutAction()
     } finally {
@@ -132,7 +134,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <AuthContext.Provider value={{ user, logout, isLoading: isLoading || (!isPublicPath(pathname) && loadedPath !== pathname), refreshProfile }}>
-      {loadError && !isPublicPath(pathname) ? (
+      {loadError && user && loadedPath===pathname && !isPublicPath(pathname) && (
+        <div role="alert" className="bg-destructive p-3 text-center text-white">
+          Não foi possível atualizar a sessão. <button className="underline" onClick={()=>void refreshProfile()}>Tentar novamente</button>
+        </div>
+      )}
+      {loadError && (!user || loadedPath!==pathname) && !isPublicPath(pathname) ? (
         <main className="min-h-screen flex flex-col items-center justify-center gap-4 p-6 text-center" role="alert">
           <p>Nao foi possivel verificar sua sessao. Confira a conexao e tente novamente.</p>
           <button className="underline" onClick={() => window.location.reload()}>Tentar novamente</button>

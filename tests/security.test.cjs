@@ -125,52 +125,98 @@ test('legacy writes are retired without touching the database', async () => {
   assert.equal((await route.PUT(new Request('https://app.test/api/students'))).status, 410)
 })
 
-test('white belt promotions consume 40 classes and keep the surplus', async () => {
-  for (const degree of [0, 4]) {
-    const student = { belt: 'white', degree, cycle_classes: 43 }
-    let patch
-    const query = {
-      select: () => query,
-      eq: () => query,
-      single: async () => ({ data: student }),
-      update: (values) => { patch = values; return query },
-      maybeSingle: async () => ({ data: patch }),
-    }
-    const route = load('app/api/students/[id]/route.ts', {
-      '@/lib/auth/api-auth': {
-        requireAdminProfile: async () => ({ supabase: { from: () => query } }),
-        isAuthFailure: () => false,
-      },
-    })
-    const result = await route.PATCH(new Request('https://app.test/api/students/test', {
-      method: 'PATCH',
-      body: JSON.stringify({ belt: degree === 4 ? 'blue' : 'white', degree: degree === 4 ? 0 : 1, reset_cycle_classes: true }),
-    }), { params: Promise.resolve({ id: '11111111-1111-4111-8111-111111111111' }) })
-    assert.equal(result.status, 200)
-    assert.equal(patch.cycle_classes, 3)
-    assert.equal(Object.hasOwn(patch, 'total_classes'), false)
+test('promotion sends confirmed counters, legacy clients use current counters and edits never change cycle', async () => {
+  const student = { belt: 'white', degree: 2, cycle_classes: 75, total_classes: 120 }
+  let patch, command
+  const query = {
+    select: () => query, eq: () => query, single: async () => ({ data: student }),
+    update: values => { patch = values; return query }, maybeSingle: async () => ({ data: patch }),
+  }
+  const route = load('app/api/students/[id]/route.ts', {
+    '@/lib/auth/api-auth': {
+      requireAdminProfile: async () => ({ user: { id: ids[0] }, supabase: { from: () => query } }),
+      isAuthFailure: () => false,
+    },
+    '@/lib/supabase/admin': {createAdminClient:()=>({rpc:async(name,params)=>{
+      assert.equal(name,'progress_action')
+      assert.equal(params.p_actor,ids[0])
+      assert.equal(params.p_student,ids[1])
+      command=params.p_command
+      return command.expected_cycle===75 ? {data:{cycle_classes:35}} : {error:{code:'P0001'}}
+    }})},
+  })
+  const call=body=>route.PATCH(req(body),{params:Promise.resolve({id:ids[1]})})
+  const body={belt:'white',degree:3,reset_cycle_classes:true}
+  assert.equal((await call(body)).status,200)
+  assert.deepEqual(command,{action:'promote',belt:'white',degree:3,expected_cycle:75,expected_total:120,expected_degree:2,expected_belt:'white'})
+  assert.equal((await call({...body,expected_cycle:74,expected_total:120,expected_degree:2,expected_belt:'white'})).status,409)
+  assert.equal((await call({degree:1})).status,200)
+  assert.equal(patch.degree,1)
+  assert.ok(!('cycle_classes' in patch || 'total_classes' in patch))
+})
+
+test('absence simulation defaults to read-only and progress mutations require admin',async()=>{
+  const {route,calls}=trainingRoute('admin/absences',{data:{}})
+  assert.equal((await route.POST(req({}))).status,200)
+  assert.deepEqual(calls,[{name:'process_absences',params:{p_apply:false}}])
+  for(const path of ['admin/absences','students/[id]/progress']){
+    const denied=trainingRoute(path,null,true)
+    assert.equal((await denied.route.POST(req({apply:true}),{params:Promise.resolve({id:ids[1]})})).status,403)
+    assert.equal(denied.calls.length,0)
   }
 })
 
-test('concurrent class changes return conflict instead of overwriting counters', async () => {
-  const filters = []
-  const query = {
-    select: () => query,
-    eq: (field, value) => { filters.push([field, value]); return query },
-    single: async () => ({ data: { total_classes: 10, cycle_classes: 5 }, error: null }),
-    update: () => query,
-    maybeSingle: async () => ({ data: null, error: null }),
+test('private history and justification validation',async()=>{
+  const {route,calls}=trainingRoute('students/[id]/progress',null)
+  const other={params:Promise.resolve({id:ids[1]})}
+  assert.equal((await route.GET(req({}),other)).status,403)
+  for (const body of [{action:'reverse',eventId:ids[0],reason:' '},{action:'leave',start:'2026-01-20',end:'2026-01-01'}]){
+    assert.equal((await route.POST(req(body),other)).status,400)
   }
-  const route = load('app/api/students/[id]/add-classes/route.ts', {
+  assert.equal(calls.length,0)
+})
+
+const ids = ['11111111-1111-4111-8111-111111111111','22222222-2222-4222-8222-222222222222']
+function trainingRoute(path, result, denied=false) {
+  const calls = []
+  const route=load('app/api/'+path+'/route.ts', {
     '@/lib/auth/api-auth': {
-      requireAdminProfile: async () => ({ supabase: { from: () => query } }),
-      isAuthFailure: () => false,
+      requireAuthenticatedProfile:async()=>({user:{id:ids[0]},profile:{role:"student"}}),
+      requireAdminProfile:async()=>denied?{response:new Response(null,{status:403})}:{user:{id:ids[0]}},
+      isAuthFailure:auth=>'response' in auth,
     },
+    '@/lib/supabase/admin': {createAdminClient:()=>({
+      rpc:async(name,params)=>{calls.push({name,params});return result},
+    })},
   })
-  const result = await route.PATCH(new Request('https://app.test/api/students/test/add-classes', {
-    method: 'PATCH', body: JSON.stringify({ quantity: 4 }),
-  }), { params: Promise.resolve({ id: '11111111-1111-4111-8111-111111111111' }) })
-  assert.equal(result.status, 409)
-  assert.ok(filters.some(([key, value]) => key === 'total_classes' && value === 10))
-  assert.ok(filters.some(([key, value]) => key === 'cycle_classes' && value === 5))
+  return {route,calls}
+}
+const req = body=>new Request('https://app.test/',{method:'PATCH',body:JSON.stringify(body)})
+
+test('attendance: no service RPC before admin check',async()=>{
+  for(const [path,method] of [['attendances','POST'],['check-ins','PATCH'],['check-ins/bulk','PATCH'],['attendances/last','GET']]){
+    const {route,calls}=trainingRoute(path,null,true)
+    assert.equal((await route[method](req({}))).status,403)
+    assert.equal(calls.length,0)
+  }
+})
+test('attendance: strict date and duplicate response',async()=>{
+  const {route,calls}=trainingRoute('attendances',{data:{credited:false,id:ids[1]}})
+  assert.equal((await route.POST(req({studentId:ids[1],date:'2026-02-31'}))).status,400)
+  const res=await route.POST(req({studentId:ids[1],date:'2026-01-01'}))
+  assert.equal((await res.json()).credited,false)
+  assert.deepEqual(calls,[{name:'record_training',params:{p_student:ids[1],p_at:'2026-01-01T12:00:00-03:00'}}])
+})
+test('batch: reject missing or repeated IDs, keep only confirmed selection',async()=>{
+  const data={updated:1,ignored:1,credited:0}
+  const {route,calls}=trainingRoute('check-ins/bulk',{data})
+  for(const bad of [undefined,[],[ids[0],ids[0]]]){
+    assert.ok((await route.PATCH(req({ids:bad,status:'approved'}))).status>=400)
+  }
+  assert.deepEqual(await (await route.PATCH(req({ids,status:'approved'}))).json(),data)
+  assert.deepEqual(calls,[{name:'decide_check_ins',params:{p_admin:ids[0],p_ids:ids,p_status:'approved'}}])
+})
+test('check-in: stale operation returns a conflict',async()=>{
+  const {route}=trainingRoute('check-ins',{data:{decision:null}})
+  assert.equal((await route.PATCH(req({id:ids[1],status:'approved'}))).status,409)
 })

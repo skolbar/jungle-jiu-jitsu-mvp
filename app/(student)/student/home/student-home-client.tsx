@@ -9,9 +9,11 @@ import { Progress } from "@/components/ui/progress"
 import { Award, TrendingUp, Calendar, CheckCircle, Clock } from "lucide-react"
 import { getBeltColor } from "@/lib/mock-data"
 import { computeGraduationProgress } from "@/lib/domain/graduation"
+import { ProgressPanel } from "@/components/progress-panel"
 import { GraduationRules } from "@/components/graduation-rules"
 
 export default function StudentHomeClient({ profile }: { profile: Profile }) {
+  const [sending,setSending] = useState(false)
   const [hasCheckedIn, setHasCheckedIn] = useState(false)
   const [checkInMessage, setCheckInMessage] = useState("")
 
@@ -19,18 +21,28 @@ export default function StudentHomeClient({ profile }: { profile: Profile }) {
   const progress = graduationProgress.progressPct
 
   const handleCheckIn = async () => {
+    if (sending || hasCheckedIn) return
+    setSending(true)
+    setCheckInMessage("")
     try {
-      await fetch("/api/check-ins", {
+      const response = await fetch("/api/check-ins", {
+        signal: AbortSignal.timeout(20000),
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({}),
       })
 
+      if (!response.ok) {
+        setCheckInMessage(response.status===401 ? "Sessão expirada. Entre novamente." :
+          "Check-in não confirmado. Confira com o professor antes de repetir.")
+        return
+      }
       setHasCheckedIn(true)
       setCheckInMessage("Check-in realizado! Aguardando validação do professor.")
-    } catch (error) {
-      console.error("[v0] Failed to check-in:", error)
-      setCheckInMessage("Erro ao fazer check-in. Tente novamente.")
+    } catch {
+      setCheckInMessage("Sem confirmação do servidor. Confira com o professor antes de repetir.")
+    } finally {
+      setSending(false)
     }
   }
 
@@ -87,9 +99,10 @@ export default function StudentHomeClient({ profile }: { profile: Profile }) {
                 <p className="text-sm text-muted-foreground">
                   Faça seu check-in ao chegar na academia. Após a validação do professor, sua presença será registrada.
                 </p>
-                <Button onClick={handleCheckIn} className="w-full bg-primary hover:bg-primary/90">
+                {checkInMessage && <p role="alert" className="text-destructive">{checkInMessage}</p>}
+                <Button disabled={sending} onClick={handleCheckIn} className="w-full bg-primary hover:bg-primary/90">
                   <CheckCircle className="h-4 w-4 mr-2" />
-                  Fazer Check-in
+                  {sending ? "Enviando…" : "Fazer Check-in"}
                 </Button>
               </>
             ) : (
@@ -136,6 +149,7 @@ export default function StudentHomeClient({ profile }: { profile: Profile }) {
           </CardContent>
         </Card>
 
+        <ProgressPanel key={profile.id} id={profile.id} />
         <GraduationRules />
 
         <Card className="border-border">

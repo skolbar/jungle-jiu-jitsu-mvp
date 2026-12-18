@@ -1,3 +1,4 @@
+import { createAdminClient } from "@/lib/supabase/admin"
 import { databaseError } from "@/lib/api/database-error"
 import { NextResponse } from "next/server"
 import { isAuthFailure, requireAdminProfile, requireAuthenticatedProfile } from "@/lib/auth/api-auth"
@@ -53,46 +54,16 @@ export async function POST(request: Request) {
   const auth = await requireAdminProfile(request)
   if (isAuthFailure(auth)) return auth.response
 
-  const supabase = auth.supabase
   const parsed = await parseJsonBody(request, createAttendanceSchema)
   if ("response" in parsed) return parsed.response
 
   const { studentId, date } = parsed.data
-
-  const { data, error } = await supabase
-    .from("attendances")
-    .insert([
-      {
-        student_id: studentId,
-        date: date || new Date().toISOString(),
-      },
-    ])
-    .select()
-    .single()
-
-  if (error) {
-    return databaseError(error)
-  }
-
-  const { data: profile, error: profileError } = await supabase
-    .from("profiles")
-    .select("total_classes, cycle_classes")
-    .eq("id", studentId)
-    .single()
-
-  if (!profileError && profile) {
-    const { error: updateError } = await supabase
-      .from("profiles")
-      .update({
-        total_classes: (profile.total_classes || 0) + 1,
-        cycle_classes: (profile.cycle_classes || 0) + 1,
-      })
-      .eq("id", studentId)
-
-    if (updateError) {
-      console.error("Failed to increment attendance counters:", updateError)
-    }
-  }
-
+  const { data, error } = await createAdminClient().rpc("record_training", {
+    p_student: studentId,
+    ...(date ? { p_at: date.length === 10 ? date + "T12:00:00-03:00" : date } : {}),
+  })
+  if (error?.code === "P0002") return NextResponse.json({ error: "Aluno não encontrado." }, { status: 404 })
+  if (error?.code === "22023") return NextResponse.json({ error: "Data inválida." }, { status: 400 })
+  if (error) return databaseError(error)
   return NextResponse.json(data)
 }
